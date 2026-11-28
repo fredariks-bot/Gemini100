@@ -3,6 +3,8 @@ name: Build TLA-100A Windows VST3
 on:
 push:
 branches: [ main, master ]
+pull_request:
+branches: [ main, master ]
 workflow_dispatch:
 
 jobs:
