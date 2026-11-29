@@ -1,25 +1,27 @@
 name: Build TLA-100A Windows VST3
 
 on:
-push:
-branches: [ main, master ]
-workflow_dispatch:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
 
 jobs:
-build-windows-vst3:
-runs-on: windows-latest
+  build-windows-vst3:
+    runs-on: windows-latest
 
-steps:
-  - uses: actions/checkout@v4
+    steps:
+      - uses: actions/checkout@v4
 
-  - name: Configure CMake (Windows x64)
-    run: cmake -B build -A x64
+      - name: Configure CMake (Windows x64)
+        run: cmake -B build -A x64
 
-  - name: Build Windows VST3 Plugin
-    run: cmake --build build --config Release --target TLA100A_VST3 --parallel
+      - name: Build Windows VST3 Plugin
+        run: cmake --build build --config Release --target TLA100A_VST3 --parallel
 
-  - name: Upload Windows VST3 Artifact
-    uses: actions/upload-artifact@v4
-    with:
-      name: TLA-100A-Windows-VST3
-      path: build/TLA100A_artefacts/Release/VST3/
+      - name: Upload Windows VST3 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TLA-100A-Windows-VST3
+          path: build/TLA100A_artefacts/Release/VST3/

@@ -4,9 +4,9 @@
 //  - 8x Oversampling (juce::dsp::Oversampling, Faktor 2^3 = 8)
 //  - Phasenkohärenter Parallel-Mix (DelayLine gleicht Oversampling-Latenz aus)
 //  - 100 % Realtime-Safe (keine Speicherallokationen in processBlock)
-//  - Hybrid-Röhrentopologie: Pre-Opto Transienten-Sättigung + Post-Opto 12AX7
+//  - Hybrid-Röhrentopologie: Pre-Opto Transienten-Sättigung + Post-Opto 12AX7 (Gain vor der Röhre)
 //  - Opto-HF-Pre-Emphasis (+2.5 dB High-Shelf im Sidechain ab 3.2 kHz)
-//  - Übertrager-Kontur (18 Hz Sub-Tightness + 19 kHz Sättigungs-Seidigkeit)
+//  - Übertrager-Kontur (Subsonic-HP + LF-Kernsättigung + 19 kHz Sättigungs-Seidigkeit)
 //  - Analoges Stereo-Cross-Linking (85% Link / 15% Dual-Mono + Toleranz)
 //  - Fotorealistisches Custom-LookAndFeel (Bakelit-Knöpfe, Kippschalter,
 //    VU-Skala -20..+3 dB, klickbare Skalenwerte 0..10, Presets, Power-Juwel)
@@ -114,6 +114,7 @@ public:
         scHpLowPassState.fill(0.0f);
         scHfShelfState.fill(0.0f);
         subTightLpState.fill(0.0f);
+        subLfState.fill(0.0f);
         transformerAirLpState.fill(0.0f);
     }
 
@@ -226,6 +227,7 @@ public:
 
         const float dcAlpha        = 1.0f - (2.0f * juce::MathConstants<float>::pi * 7.0f / static_cast<float>(oversampledRate));
         const float subTightAlpha  = std::exp(-2.0f * juce::MathConstants<float>::pi * 18.0f / static_cast<float>(oversampledRate));
+        const float subLfAlpha     = std::exp(-2.0f * juce::MathConstants<float>::pi * 55.0f / static_cast<float>(oversampledRate));
         const float scShelfAlpha   = std::exp(-2.0f * juce::MathConstants<float>::pi * 3200.0f / static_cast<float>(oversampledRate));
         const float airLpAlpha     = std::exp(-2.0f * juce::MathConstants<float>::pi * 19000.0f / static_cast<float>(oversampledRate));
         const float channelDrift[2] = { 1.0f, 1.015f };
@@ -258,7 +260,12 @@ public:
                 float d = canUseExt ? preAllocatedExtScOversampled[static_cast<size_t>(i)] : s;
 
                 subTightLpState[ch] = subTightAlpha * subTightLpState[ch] + (1.0f - subTightAlpha) * s;
-                s -= subTightLpState[ch];
+                subLfState[ch]      = subLfAlpha * subLfState[ch] + (1.0f - subLfAlpha) * s;
+
+                const float lfBand  = subLfState[ch] - subTightLpState[ch];
+                const float lfDrive = 1.6f + satNorm * 2.0f;
+                const float lfY     = lfBand * lfDrive + 0.22f * lfDrive * lfBand * lfBand;
+                s = (s - subTightLpState[ch]) + (std::tanh(lfY) / lfDrive - lfBand);
 
                 if (lcActive)
                 {
@@ -331,16 +338,17 @@ public:
                 fastOptoEnvDb[ch] = desiredReductionDb + envCoeff * (fastOptoEnvDb[ch] - desiredReductionDb);
 
                 maxGr = std::max(maxGr, fastOptoEnvDb[ch]);
-                const float gainFactor = juce::Decibels::decibelsToGain(-fastOptoEnvDb[ch]) * makeupLin;
-                float x = sig[ch] * gainFactor;
+                const float grGain = juce::Decibels::decibelsToGain(-fastOptoEnvDb[ch]);
+                float x = sig[ch] * grGain;
 
                 if (satNorm > 0.005f)
                 {
-                    const float d = x * postDrive;
+                    const float drive = postDrive * makeupLin;
+                    const float d = x * drive;
                     maxSatDrive = std::max(maxSatDrive, std::abs(d));
 
                     const float asym = d + 0.14f * (d * d) - 0.03f * (d * d * d);
-                    const float norm = std::tanh(postDrive);
+                    const float norm = std::tanh(drive);
                     const float saturated = (std::tanh(asym) / (norm > 0.001f ? norm : 1.0f)) * headroomTrim;
 
                     transformerAirLpState[ch] = airLpAlpha * transformerAirLpState[ch] + (1.0f - airLpAlpha) * saturated;
@@ -350,6 +358,10 @@ public:
                     dcBlockerX1[ch] = airTamed;
                     dcBlockerY1[ch] = dcClean;
                     x = dcClean;
+                }
+                else
+                {
+                    x *= makeupLin;
                 }
 
                 osBlock.setSample(ch, i, x);
@@ -473,6 +485,7 @@ private:
     std::array<float, 2> scHpLowPassState { 0.0f, 0.0f };
     std::array<float, 2> scHfShelfState { 0.0f, 0.0f };
     std::array<float, 2> subTightLpState { 0.0f, 0.0f };
+    std::array<float, 2> subLfState { 0.0f, 0.0f };
     std::array<float, 2> transformerAirLpState { 0.0f, 0.0f };
 };
 
